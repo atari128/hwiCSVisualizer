@@ -10,7 +10,6 @@ A simple, single-file web application to visualize HWiNFO sensor data from CSV f
 -   **Search and Filter:** Quickly find the sensors you are looking for with a search bar.
 -   **Multiple Y-Axes:** Sensors with different units are plotted on separate y-axes for better readability.
 -   **Save as Image:** Save the generated graph as a PNG image.
--   **Modern UI:** A clean and modern dark-themed interface.
 
 ## How to Use
 

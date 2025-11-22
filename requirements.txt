@@ -1,0 +1,4 @@
+- Able to visualize the data in hwinfo csv files
+- able to select which sensor's data to graph
+- eveyrthing in a single html file (including style and js)
+- modern look

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HWiNFO CSV Visualizer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.0/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            background-color: #121212;
+            color: #e0e0e0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 {
+            color: #ffffff;
+        }
+        #chart-container {
+            width: 80%;
+            max-width: 1200px;
+            margin-top: 20px;
+        }
+        #controls {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 20px;
+            background: #1e1e1e;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        #sensor-selection {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            max-height: 200px;
+            overflow-y: auto;
+            padding: 10px;
+            border: 1px solid #333;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+        #sensor-selection label {
+            display: flex;
+            align-items: center;
+            white-space: nowrap;
+        }
+        input[type="file"] {
+            margin-bottom: 10px;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+    </style>
+</head>
+<body>
+    <h1>HWiNFO CSV Visualizer</h1>
+    <div id="controls">
+        <input type="file" id="csv-file" accept=".csv">
+        <input type="text" id="sensor-search" placeholder="Search sensors...">
+        <div>
+            <button id="select-all">Select All</button>
+            <button id="deselect-all">Deselect All</button>
+        </div>
+        <div id="sensor-selection"></div>
+        <button id="generate-graph">Generate Graph</button>
+        <button id="save-chart">Save as Image</button>
+    </div>
+    <div id="chart-container">
+        <canvas id="my-chart"></canvas>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('csv-file');
+        const sensorSelection = document.getElementById('sensor-selection');
+        const generateGraphButton = document.getElementById('generate-graph');
+        const chartCanvas = document.getElementById('my-chart');
+        const sensorSearch = document.getElementById('sensor-search');
+        const selectAllButton = document.getElementById('select-all');
+        const deselectAllButton = document.getElementById('deselect-all');
+        const saveChartButton = document.getElementById('save-chart');
+        let chart;
+        let parsedData;
+        let headers;
+
+        fileInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                Papa.parse(file, {
+                    skipEmptyLines: true,
+                    beforeFirstChunk: function(chunk) {
+                        let rows = chunk.split('\n');
+                        rows.splice(1, 1);
+                        return rows.join('\n');
+                    },
+                    header: true,
+                    complete: (results) => {
+                        parsedData = results.data;
+                        headers = results.meta.fields;
+                        populateSensorSelection(headers.slice(2));
+                    }
+                });
+            }
+        });
+
+        function populateSensorSelection(sensors) {
+            sensorSelection.innerHTML = '';
+            sensors.forEach(header => {
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.id = header;
+                checkbox.value = header;
+                const label = document.createElement('label');
+                label.htmlFor = header;
+                label.appendChild(checkbox);
+                label.appendChild(document.createTextNode(header));
+                sensorSelection.appendChild(label);
+            });
+        }
+
+        function getUnit(sensorName) {
+            const match = sensorName.match(/\[(.*?)\]/);
+            return match ? match[1] : 'unknown';
+        }
+
+        sensorSearch.addEventListener('keyup', () => {
+            const filter = sensorSearch.value.toLowerCase();
+            const labels = sensorSelection.getElementsByTagName('label');
+            for (let i = 0; i < labels.length; i++) {
+                const label = labels[i];
+                const text = label.textContent || label.innerText;
+                if (text.toLowerCase().indexOf(filter) > -1) {
+                    label.style.display = '';
+                } else {
+                    label.style.display = 'none';
+                }
+            }
+        });
+
+        selectAllButton.addEventListener('click', () => {
+            const checkboxes = sensorSelection.querySelectorAll('input[type="checkbox"]');
+            checkboxes.forEach(checkbox => checkbox.checked = true);
+        });
+
+        deselectAllButton.addEventListener('click', () => {
+            const checkboxes = sensorSelection.querySelectorAll('input[type="checkbox"]');
+            checkboxes.forEach(checkbox => checkbox.checked = false);
+        });
+
+        generateGraphButton.addEventListener('click', () => {
+            const selectedSensors = Array.from(sensorSelection.querySelectorAll('input[type="checkbox"]:checked')).map(cb => cb.value);
+
+            if (chart) {
+                chart.destroy();
+            }
+
+            const units = [...new Set(selectedSensors.map(sensor => getUnit(sensor)))];
+            const yAxes = {};
+            units.forEach((unit, index) => {
+                yAxes[unit] = {
+                    type: 'linear',
+                    display: true,
+                    position: index % 2 === 0 ? 'left' : 'right',
+                    title: {
+                        display: true,
+                        text: unit
+                    },
+                    grid: {
+                        drawOnChartArea: index === 0
+                    }
+                };
+            });
+
+            const datasets = selectedSensors.map(sensor => {
+                const unit = getUnit(sensor);
+                return {
+                    label: sensor,
+                    data: parsedData.map(row => ({
+                        x: row.Time,
+                        y: parseFloat(row[sensor])
+                    })),
+                    borderColor: `hsl(${Math.random() * 360}, 100%, 75%)`,
+                    tension: 0.1,
+                    fill: false,
+                    yAxisID: unit
+                };
+            });
+
+            chart = new Chart(chartCanvas, {
+                type: 'line',
+                data: {
+                    datasets: datasets
+                },
+                options: {
+                    scales: {
+                        x: {
+                           type: 'category',
+                           title: {
+                                display: true,
+                                text: 'Time'
+                           }
+                        },
+                        ...yAxes
+                    },
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    plugins: {
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false
+                        }
+                    }
+                }
+            });
+        });
+        
+        saveChartButton.addEventListener('click', () => {
+            if (chart) {
+                const image = chart.toBase64Image();
+                const link = document.createElement('a');
+                link.href = image;
+                link.download = 'chart.png';
+                link.click();
+            }
+        });
+    </script>
+</body>
+</html>
